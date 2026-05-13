@@ -1,21 +1,18 @@
 # raft
 
-built this after reading the Raft paper and realizing I didn't actually understand how distributed systems stay consistent when things break. like I understood the high level concept but not the actual mechanics -- what happens when a leader crashes right in the middle of sending a log entry to followers? what happens when a network partition heals and two sides have different logs? I wanted to know so I just implemented it.
+built this after reading the Raft paper and realizing I didn't actually understand how distributed systems stay consistent when things break. like I understood the high level concept but not the actual mechanics like what happens when a leader crashes right in the middle of sending a log entry to followers? what happens when a network partition heals and two sides have different logs? I wanted to know so I just implemented it.
 
 40 tests pass including property-based tests with Hypothesis that prove the safety invariants hold under randomized crashes and partitions. runs as a deterministic simulation so tests are fast and reproducible.
-
----
 
 ## what raft actually does
 
 Raft lets a cluster of nodes agree on a sequence of values even when nodes crash or messages get dropped/reordered. two guarantees:
 
-**safety** -- at most one leader per term, committed entries are never lost  
-**liveness** -- cluster makes progress as long as a majority of nodes are alive
+**safety** at most one leader per term, committed entries are never lost  
+**liveness** cluster makes progress as long as a majority of nodes are alive
 
 so in a 5-node cluster you can lose 2 nodes and it keeps working. you can have a network partition that splits it 2 vs 3, the side with 3 (quorum) keeps going, the side with 2 stalls.
 
----
 
 ## stuff I found interesting while building this
 
@@ -32,21 +29,20 @@ this makes the tests actually meaningful. I can write "crash the leader exactly 
 
 ### why election timeouts are randomized
 
-each node picks a random timeout between 150-300 ticks before it tries to start an election. this is what prevents split votes -- with high probability one node wakes up before everyone else, collects votes while the others are still waiting, and wins before anyone else starts a competing election. if you use a fixed timeout everyone starts an election at the same time, nobody gets a majority, and you livelock forever. simple idea but it's what makes Raft actually work in practice.
+each node picks a random timeout between 150-300 ticks before it tries to start an election. this is what prevents split votes. with high probability one node wakes up before everyone else, collects votes while the others are still waiting, and wins before anyone else starts a competing election. if you use a fixed timeout everyone starts an election at the same time, nobody gets a majority, and you livelock forever. simple idea but it's what makes Raft actually work in practice.
 
 ### the §5.4.2 rule is the trickiest part
 
-a leader can only commit entries from its **current** term by counting replicas. it can never directly commit an entry from a previous term even if that entry is already on a majority of nodes. this sounds overly conservative but it closes a real safety hole -- without this rule a new leader could overwrite entries that an old leader thought were committed. took me a while to really get why this was necessary. there's a specific test for it.
+a leader can only commit entries from its **current** term by counting replicas. it can never directly commit an entry from a previous term even if that entry is already on a majority of nodes. this sounds overly conservative but it closes a real safety hole. without this rule a new leader could overwrite entries that an old leader thought were committed. took me a while to really get why this was necessary. there's a specific test for it.
 
 ### fast log backup
 
 when a follower rejects AppendEntries because its log doesn't match, naive Raft backs up one index at a time. that's O(n) round trips if the logs diverged a long time ago. the optimization: the follower includes the conflicting term and the first index with that term in its reply, so the leader can skip over the entire conflicting section in one round trip.
 
----
+
 
 ## numbers
 
-```
 benchmark                      result
 ──────────────────────────────────────────────
 election latency (p50)         172 ticks
@@ -59,7 +55,6 @@ throughput                     5,858 commits/sec
 ticks are logical clock units not wall-clock time
 ```
 
----
 
 ## quickstart
 
@@ -144,17 +139,15 @@ raft/
 └── README.md
 ```
 
----
-
 ## safety properties the tests check
 
 1. at most one leader per term -- checked every 50 ticks across thousands of random scenarios
 2. committed entries never lost -- crash minority nodes, verify commit_index never goes backward
-3. log consistency -- all nodes agree on every committed entry at every index
-4. state machine safety -- same log entries produce same state on all nodes
-5. term monotonicity -- terms only go up, never down
+3. log consistency- all nodes agree on every committed entry at every index
+4. state machine safety- same log entries produce same state on all nodes
+5. term monotonicity- terms only go up, never down
 
----
+
 
 ## references
 
